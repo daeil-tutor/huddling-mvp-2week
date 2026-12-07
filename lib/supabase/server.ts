@@ -1,10 +1,14 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 
 // 서버(화면을 만드는 곳, 서버 함수, 주소 처리)에서 Supabase에 접속할 때 쓴다.
 // 주소와 공개 키는 .env.local(배포 시 Vercel 환경 변수)에서만 읽는다.
 export async function createClient() {
+  // 로그인 확인은 현재 시각으로 만료를 따지므로, 미리 그리기(prefetch) 때가 아니라
+  // 실제 요청이 왔을 때만 실행한다.
+  await connection();
   const cookieStore = await cookies();
 
   return createServerClient(
