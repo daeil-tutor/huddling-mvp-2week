@@ -3,7 +3,9 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient, getCurrentUser } from "@/lib/supabase/server";
+import { formatCheckWindow, formatSeoulDateTime } from "@/lib/check-window";
 import { CopyButton } from "./copy-button";
+import { CreateSessionForm } from "./create-session-form";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,7 +68,61 @@ async function GroupDetail({ groupId }: { groupId: string }) {
         </p>
         <CopyButton text={checkUrl} />
       </section>
+      <section className="flex flex-col gap-3 rounded border border-gray-300 p-3">
+        <h2 className="font-medium">회차</h2>
+        <CreateSessionForm groupId={group.id} />
+        <SessionList groupId={group.id} />
+      </section>
     </>
+  );
+}
+
+// 회차 목록. 그 모임의 운영자만 볼 수 있다(DB 권한, RLS).
+async function SessionList({ groupId }: { groupId: string }) {
+  const supabase = await createClient();
+  const { data: sessions, error } = await supabase
+    .from("sessions")
+    .select("id, number_in_cohort, starts_at, cohorts!inner(number)")
+    .eq("group_id", groupId);
+
+  if (error) {
+    return (
+      <p role="alert" className="text-red-700">
+        회차를 불러오지 못했어요. 잠시 뒤에 다시 시도해 주세요.
+      </p>
+    );
+  }
+
+  if (sessions.length === 0) {
+    return <p className="text-gray-600">아직 회차가 없어요</p>;
+  }
+
+  // 기수 번호 → 회차 번호 순서로 정렬 (만든 순서와 같다)
+  const rows = sessions
+    .map((s) => ({
+      id: s.id,
+      // 회차 하나에 기수는 하나다. 타입 정보가 없어 목록 모양으로도 올 수 있어 둘 다 받는다.
+      cohortNumber: Number(
+        (Array.isArray(s.cohorts) ? s.cohorts[0] : s.cohorts)?.number,
+      ),
+      numberInCohort: s.number_in_cohort,
+      startsAt: new Date(s.starts_at),
+    }))
+    .sort(
+      (a, b) =>
+        a.cohortNumber - b.cohortNumber || a.numberInCohort - b.numberInCohort,
+    );
+
+  return (
+    <ul className="flex flex-col divide-y divide-gray-200 rounded border border-gray-200">
+      {rows.map((row) => (
+        <li key={row.id} className="p-2">
+          {row.cohortNumber}기 {row.numberInCohort}회차 ·{" "}
+          {formatSeoulDateTime(row.startsAt)} · 체크 시간{" "}
+          {formatCheckWindow(row.startsAt)}
+        </li>
+      ))}
+    </ul>
   );
 }
 
