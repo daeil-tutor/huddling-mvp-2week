@@ -20,12 +20,7 @@ export default function CheckPage({ params }: PageProps<"/c/[token]">) {
 
 type CheckPageInfo =
   | { status: "invalid" }
-  | {
-      status: "open";
-      group_name: string;
-      cohort_number: number;
-      number_in_cohort: number;
-    }
+  | { status: "open"; group_name: string; session_number: number }
   | { status: "closed"; group_name: string; next_starts_at: string | null };
 
 async function CheckContent({ token }: { token: string }) {
@@ -75,7 +70,7 @@ async function CheckContent({ token }: { token: string }) {
     <CheckPanel
       token={token}
       groupName={info.group_name}
-      sessionLabel={`${info.cohort_number}기 ${info.number_in_cohort}회차`}
+      sessionLabel={`${info.session_number}회차`}
       returning={await findReturningMember(token)}
     />
   );

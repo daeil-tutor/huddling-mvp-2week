@@ -4,8 +4,6 @@ import { redirect } from "next/navigation";
 import { createClient, getCurrentUser } from "@/lib/supabase/server";
 import { formatSeoulDateTime } from "@/lib/check-window";
 import {
-  COMPLETION_MIN_ATTENDANCE,
-  SESSIONS_PER_COHORT,
   summarizeAttendance,
   type AttendanceRecord,
 } from "@/lib/attendance-summary";
@@ -14,31 +12,22 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // 운영자 전용 출석 현황 (S8). 로그인 안 한 사람은 proxy.ts가 /login으로 보낸다.
+// 모임에는 기수가 없다(D3). 표는 그 모임의 모든 회차, 멤버 옆에는 참가자의 기수(D12).
 export default function AttendancePage({
   params,
-  searchParams,
 }: PageProps<"/groups/[groupId]/attendance">) {
   return (
-    <main className="mx-auto flex w-full max-w-2xl flex-col gap-4 p-6">
+    <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-6">
       <Suspense fallback={<p>불러오는 중…</p>}>
-        {Promise.all([params, searchParams]).then(([{ groupId }, query]) => (
-          <AttendanceContent
-            groupId={groupId}
-            cohortParam={typeof query.cohort === "string" ? query.cohort : undefined}
-          />
+        {params.then(({ groupId }) => (
+          <AttendanceContent groupId={groupId} />
         ))}
       </Suspense>
     </main>
   );
 }
 
-async function AttendanceContent({
-  groupId,
-  cohortParam,
-}: {
-  groupId: string;
-  cohortParam?: string;
-}) {
+async function AttendanceContent({ groupId }: { groupId: string }) {
   // proxy.ts가 먼저 막지만, 화면에서도 한 번 더 확인한다.
   const user = await getCurrentUser();
   if (!user) redirect("/login");
@@ -50,10 +39,12 @@ async function AttendanceContent({
 
   const { data: group } = await supabase
     .from("groups")
-    .select("id, name")
+    .select("id, name, completion_min")
     .eq("id", groupId)
     .maybeSingle();
   if (!group) return <NotAllowed />;
+
+  const completionMin: number | null = group.completion_min ?? null;
 
   const header = (
     <>
@@ -61,47 +52,34 @@ async function AttendanceContent({
         ← {group.name}
       </Link>
       <h1 className="text-xl font-bold">{group.name} 출석 현황</h1>
+      <p className="text-sm text-gray-700">
+        {completionMin ? `${completionMin}회 이상 출석하면 완주` : "완주 기준 없음"}
+      </p>
     </>
   );
 
-  const { data: cohorts, error: cohortsError } = await supabase
-    .from("cohorts")
-    .select("id, number")
+  const { data: sessions, error: sessionsError } = await supabase
+    .from("sessions")
+    .select("id, number, starts_at")
     .eq("group_id", group.id)
     .order("number", { ascending: true });
+  if (sessionsError) return <>{header}<LoadError /></>;
 
-  if (cohortsError) return <>{header}<LoadError /></>;
-  if (cohorts.length === 0) {
+  if (sessions.length === 0) {
     return (
       <>
         {header}
-        <p className="text-gray-600">아직 기수가 없어요. 모임 화면에서 회차를 먼저 만들어 주세요.</p>
+        <p className="text-gray-600">아직 회차가 없어요. 모임 화면에서 회차를 먼저 만들어 주세요.</p>
       </>
     );
   }
 
-  // 기수 선택: 주소의 ?cohort=번호, 없거나 틀리면 가장 최근 기수
-  const latest = cohorts[cohorts.length - 1];
-  const selected =
-    cohorts.find((c) => String(c.number) === cohortParam) ?? latest;
+  const numberBySession = new Map(sessions.map((s) => [s.id, s.number]));
 
-  const { data: sessions, error: sessionsError } = await supabase
-    .from("sessions")
-    .select("id, number_in_cohort, starts_at")
-    .eq("cohort_id", selected.id)
-    .order("number_in_cohort", { ascending: true });
-  if (sessionsError) return <>{header}<LoadError /></>;
-
-  const sessionIds = sessions.map((s) => s.id);
-  const numberBySession = new Map(sessions.map((s) => [s.id, s.number_in_cohort]));
-
-  const { data: attendances, error: attendancesError } =
-    sessionIds.length === 0
-      ? { data: [], error: null }
-      : await supabase
-          .from("attendances")
-          .select("session_id, member_id, members(name)")
-          .in("session_id", sessionIds);
+  const { data: attendances, error: attendancesError } = await supabase
+    .from("attendances")
+    .select("session_id, member_id, members(name, cohort_number)")
+    .in("session_id", sessions.map((s) => s.id));
   if (attendancesError) return <>{header}<LoadError /></>;
 
   const records: AttendanceRecord[] = attendances.map((a) => {
@@ -110,97 +88,83 @@ async function AttendanceContent({
     return {
       memberId: a.member_id,
       memberName: String(member?.name ?? "(이름 없음)"),
-      numberInCohort: numberBySession.get(a.session_id) ?? 0,
+      memberCohort: member?.cohort_number ?? null,
+      sessionNumber: numberBySession.get(a.session_id) ?? 0,
     };
   });
 
-  const summary = summarizeAttendance(records);
+  const summary = summarizeAttendance(
+    records,
+    sessions.map((s) => s.number),
+    completionMin,
+  );
 
-  // 1~4회차 칸 제목: 만든 회차는 날짜, 아직 없는 회차는 "아직 없음"
-  const columns = Array.from({ length: SESSIONS_PER_COHORT }, (_, i) => {
-    const session = sessions.find((s) => s.number_in_cohort === i + 1);
-    return {
-      label: `${i + 1}회차`,
-      sub: session ? formatSeoulDateTime(new Date(session.starts_at)) : "아직 없음",
-    };
-  });
+  if (summary.attendedMembers === 0) {
+    return (
+      <>
+        {header}
+        <p className="rounded border border-dashed border-gray-400 p-4 text-gray-600">
+          이 모임에는 아직 출석이 없어요
+        </p>
+      </>
+    );
+  }
 
   return (
     <>
       {header}
 
-      <nav className="flex flex-wrap items-center gap-2" aria-label="기수 선택">
-        <span className="text-sm text-gray-600">기수</span>
-        {cohorts.map((c) =>
-          c.id === selected.id ? (
-            <span key={c.id} className="rounded bg-black px-3 py-1 text-white">
-              {c.number}기
-            </span>
-          ) : (
-            <Link
-              key={c.id}
-              href={`/groups/${group.id}/attendance?cohort=${c.number}`}
-              className="rounded border border-gray-400 px-3 py-1"
-            >
-              {c.number}기
-            </Link>
-          ),
-        )}
-      </nav>
+      <p className="rounded border border-gray-300 bg-gray-50 p-3 font-medium">
+        {summary.completedMembers !== null
+          ? `완주 ${summary.completedMembers}명 / 출석한 멤버 ${summary.attendedMembers}명 · 완주율 ${summary.completionRate}%`
+          : `출석한 멤버 ${summary.attendedMembers}명`}
+      </p>
+      <p className="text-sm text-gray-600">열 때마다 지금 기록으로 다시 계산해요.</p>
 
-      {summary.attendedMembers === 0 ? (
-        <p className="rounded border border-dashed border-gray-400 p-4 text-gray-600">
-          {selected.number}기에는 아직 출석이 없어요
-        </p>
-      ) : (
-        <>
-          <p className="rounded border border-gray-300 bg-gray-50 p-3 font-medium">
-            완주 {summary.completedMembers}명 / 출석한 멤버 {summary.attendedMembers}명 ·
-            완주율 {summary.completionRate}%
-          </p>
-          <p className="text-sm text-gray-600">
-            {SESSIONS_PER_COHORT}회차 중 {COMPLETION_MIN_ATTENDANCE}회 이상 출석하면 완주예요.
-            열 때마다 지금 기록으로 다시 계산해요.
-          </p>
-
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-center">
-              <thead>
-                <tr className="border-b border-gray-300">
-                  <th className="p-2 text-left">멤버</th>
-                  {columns.map((col) => (
-                    <th key={col.label} className="p-2">
-                      <div>{col.label}</div>
-                      <div className="text-xs font-normal text-gray-500">{col.sub}</div>
-                    </th>
-                  ))}
-                  <th className="p-2">출석</th>
-                </tr>
-              </thead>
-              <tbody>
-                {summary.rows.map((row) => (
-                  <tr key={row.memberId} className="border-b border-gray-200">
-                    <td className="p-2 text-left">{row.memberName}</td>
-                    {row.attended.map((came, i) => (
-                      <td key={i} className="p-2" aria-label={came ? "출석" : "결석"}>
-                        {came ? "○" : ""}
-                      </td>
-                    ))}
-                    <td className="p-2">
-                      {row.count}회
-                      {row.completed && (
-                        <span className="ml-2 rounded bg-green-100 px-2 py-0.5 text-green-800">
-                          완주
-                        </span>
-                      )}
-                    </td>
-                  </tr>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-center">
+          <thead>
+            <tr className="border-b border-gray-300">
+              <th className="p-2 text-left">멤버</th>
+              <th className="p-2">기수</th>
+              {sessions.map((s) => (
+                <th key={s.id} className="p-2">
+                  <div>{s.number}회차</div>
+                  <div className="text-xs font-normal text-gray-500">
+                    {formatSeoulDateTime(new Date(s.starts_at))}
+                  </div>
+                </th>
+              ))}
+              <th className="p-2">출석</th>
+            </tr>
+          </thead>
+          <tbody>
+            {summary.rows.map((row) => (
+              <tr key={row.memberId} className="border-b border-gray-200">
+                <td className="p-2 text-left">{row.memberName}</td>
+                <td className="p-2 text-sm">
+                  {row.memberCohort ? `${row.memberCohort}기` : (
+                    <span className="text-gray-400">기수 없음</span>
+                  )}
+                </td>
+                {row.attended.map((came, i) => (
+                  <td key={i} className="p-2" aria-label={came ? "출석" : "결석"}>
+                    {came ? "○" : ""}
+                  </td>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+                <td className="p-2 whitespace-nowrap">
+                  {row.count}회
+                  {row.completed && (
+                    <span className="ml-2 rounded bg-green-100 px-2 py-0.5 text-green-800">
+                      완주
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }

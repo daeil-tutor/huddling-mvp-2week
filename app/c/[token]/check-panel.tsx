@@ -26,7 +26,7 @@ export function CheckPanel({
 }: {
   token: string;
   groupName: string;
-  sessionLabel: string; // 예: "1기 2회차"
+  sessionLabel: string; // 예: "2회차" (모임에는 기수가 없다, D3)
   returning: ReturningMember | null;
 }) {
   const [newState, newAction, newPending] = useActionState<

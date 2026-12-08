@@ -36,6 +36,24 @@ export function CreateGroupForm() {
           {pending ? "만드는 중…" : "만들기"}
         </button>
       </div>
+      <label className="flex items-center gap-2 text-sm">
+        <span>완주 기준 (선택)</span>
+        <input
+          key={state.status === "created" ? `${state.name}-min` : "form-min"}
+          name="completionMin"
+          type="number"
+          min={1}
+          max={100}
+          inputMode="numeric"
+          defaultValue={state.status === "error" ? state.completionMin : ""}
+          placeholder="예: 3"
+          className="w-20 rounded border border-gray-400 px-2 py-1"
+        />
+        <span>회 이상 출석하면 완주</span>
+      </label>
+      <p className="text-xs text-gray-600">
+        한 번만 하는 모임이거나 완주가 없는 모임이면 비워 두세요.
+      </p>
       {state.status === "error" && (
         <p role="alert" className="text-red-700">
           {state.message}

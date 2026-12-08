@@ -37,7 +37,7 @@ async function GroupDetail({ groupId }: { groupId: string }) {
   const supabase = await createClient();
   const { data: group, error } = await supabase
     .from("groups")
-    .select("id, name, check_token")
+    .select("id, name, completion_min, check_token")
     .eq("id", groupId)
     .maybeSingle();
 
@@ -55,6 +55,11 @@ async function GroupDetail({ groupId }: { groupId: string }) {
   return (
     <>
       <h1 className="text-xl font-bold">{group.name}</h1>
+      <p className="text-sm text-gray-700">
+        {group.completion_min
+          ? `${group.completion_min}회 이상 출석하면 완주`
+          : "완주 기준 없음"}
+      </p>
       <Link
         href={`/groups/${group.id}/attendance`}
         className="self-start rounded border border-gray-400 px-3 py-1"
@@ -84,12 +89,14 @@ async function GroupDetail({ groupId }: { groupId: string }) {
 }
 
 // 회차 목록. 그 모임의 운영자만 볼 수 있다(DB 권한, RLS).
+// 모임에는 기수가 없다(D3). 회차는 모임 안 번호(1회차, 2회차…)만 가진다.
 async function SessionList({ groupId }: { groupId: string }) {
   const supabase = await createClient();
   const { data: sessions, error } = await supabase
     .from("sessions")
-    .select("id, number_in_cohort, starts_at, cohorts!inner(number)")
-    .eq("group_id", groupId);
+    .select("id, number, starts_at")
+    .eq("group_id", groupId)
+    .order("number", { ascending: true });
 
   if (error) {
     return (
@@ -103,31 +110,17 @@ async function SessionList({ groupId }: { groupId: string }) {
     return <p className="text-gray-600">아직 회차가 없어요</p>;
   }
 
-  // 기수 번호 → 회차 번호 순서로 정렬 (만든 순서와 같다)
-  const rows = sessions
-    .map((s) => ({
-      id: s.id,
-      // 회차 하나에 기수는 하나다. 타입 정보가 없어 목록 모양으로도 올 수 있어 둘 다 받는다.
-      cohortNumber: Number(
-        (Array.isArray(s.cohorts) ? s.cohorts[0] : s.cohorts)?.number,
-      ),
-      numberInCohort: s.number_in_cohort,
-      startsAt: new Date(s.starts_at),
-    }))
-    .sort(
-      (a, b) =>
-        a.cohortNumber - b.cohortNumber || a.numberInCohort - b.numberInCohort,
-    );
-
   return (
     <ul className="flex flex-col divide-y divide-gray-200 rounded border border-gray-200">
-      {rows.map((row) => (
-        <li key={row.id} className="p-2">
-          {row.cohortNumber}기 {row.numberInCohort}회차 ·{" "}
-          {formatSeoulDateTime(row.startsAt)} · 체크 시간{" "}
-          {formatCheckWindow(row.startsAt)}
-        </li>
-      ))}
+      {sessions.map((session) => {
+        const startsAt = new Date(session.starts_at);
+        return (
+          <li key={session.id} className="p-2">
+            {session.number}회차 · {formatSeoulDateTime(startsAt)} · 체크 시간{" "}
+            {formatCheckWindow(startsAt)}
+          </li>
+        );
+      })}
     </ul>
   );
 }

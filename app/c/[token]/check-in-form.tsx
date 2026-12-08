@@ -2,7 +2,10 @@
 
 import type { CheckInState } from "./actions";
 
-// S5: 처음 온 멤버의 이름 입력 화면. 결과 상태는 CheckPanel이 들고 있다.
+// S5: 처음 온 멤버의 이름·기수 입력 화면. 결과 상태는 CheckPanel이 들고 있다.
+
+const COHORTS = [1, 2, 3, 4, 5]; // 고를 수 있는 기수 (D12)
+
 export function CheckInForm({
   token,
   title,
@@ -34,6 +37,7 @@ export function CheckInForm({
   }
 
   const previousName = "name" in state ? state.name : "";
+  const previousCohort = "cohort" in state ? state.cohort : "";
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
@@ -52,6 +56,27 @@ export function CheckInForm({
         placeholder="예: 김민수"
         className="rounded border border-gray-400 px-3 py-2 text-lg"
       />
+      <label htmlFor="cohort" className="font-medium">
+        기수
+      </label>
+      <select
+        id="cohort"
+        name="cohort"
+        defaultValue={previousCohort}
+        className="rounded border border-gray-400 px-3 py-2 text-lg"
+      >
+        <option value="">기수를 골라 주세요</option>
+        {COHORTS.map((n) => (
+          <option key={n} value={n}>
+            {n}기
+          </option>
+        ))}
+      </select>
+      {state.status === "invalid_cohort" && (
+        <p role="alert" className="text-red-700">
+          기수를 골라 주세요
+        </p>
+      )}
       {state.status === "duplicate_name" && (
         <p role="alert" className="text-red-700">
           이미 있는 이름이에요. 구별할 수 있게 다른 이름을 넣어 주세요 (예:
