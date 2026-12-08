@@ -12,12 +12,13 @@ import {
 export type CheckInState =
   | { status: "idle" }
   | { status: "checked" }
-  | { status: "duplicate_name"; name: string; cohort: string }
-  | { status: "invalid_name"; name: string; cohort: string }
-  | { status: "invalid_cohort"; name: string; cohort: string }
+  | { status: "duplicate_name"; name: string; cohort: string; at: number }
+  | { status: "invalid_name"; name: string; cohort: string; at: number }
+  | { status: "invalid_cohort"; name: string; cohort: string; at: number }
   | { status: "closed" }
   | { status: "invalid_link" }
-  | { status: "error"; name: string; cohort: string };
+  | { status: "error"; name: string; cohort: string; at: number };
+// at: 결과를 돌려준 시각. 화면이 매번 새 결과로 알아보고 고른 기수를 다시 채우는 데 쓴다.
 
 const MAX_NAME_LENGTH = 20;
 const MAX_COHORT = 5; // 고를 수 있는 기수: 1기~5기 (D12)
@@ -33,11 +34,11 @@ export async function checkInNewMember(
   const cohort = String(formData.get("cohort") ?? "");
 
   if (name.length === 0 || name.length > MAX_NAME_LENGTH) {
-    return { status: "invalid_name", name, cohort };
+    return { status: "invalid_name", name, cohort, at: Date.now() };
   }
   const cohortNumber = Number(cohort);
   if (!Number.isInteger(cohortNumber) || cohortNumber < 1 || cohortNumber > MAX_COHORT) {
-    return { status: "invalid_cohort", name, cohort };
+    return { status: "invalid_cohort", name, cohort, at: Date.now() };
   }
 
   // 브라우저에 줄 무작위 값과, DB에 남길 되돌릴 수 없게 바꾼 값(SHA-256)
@@ -52,7 +53,7 @@ export async function checkInNewMember(
     p_token_hash: deviceTokenHash,
   });
 
-  if (error) return { status: "error", name, cohort };
+  if (error) return { status: "error", name, cohort, at: Date.now() };
 
   switch (data as string) {
     case "checked": {
@@ -61,16 +62,16 @@ export async function checkInNewMember(
       return { status: "checked" };
     }
     case "duplicate_name":
-      return { status: "duplicate_name", name, cohort };
+      return { status: "duplicate_name", name, cohort, at: Date.now() };
     case "invalid_name":
-      return { status: "invalid_name", name, cohort };
+      return { status: "invalid_name", name, cohort, at: Date.now() };
     case "invalid_cohort":
-      return { status: "invalid_cohort", name, cohort };
+      return { status: "invalid_cohort", name, cohort, at: Date.now() };
     case "closed":
       return { status: "closed" };
     case "invalid_link":
       return { status: "invalid_link" };
     default:
-      return { status: "error", name, cohort };
+      return { status: "error", name, cohort, at: Date.now() };
   }
 }

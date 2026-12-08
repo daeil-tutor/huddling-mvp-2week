@@ -60,6 +60,8 @@ export function CheckInForm({
         기수
       </label>
       <select
+        // 결과가 올 때마다 새로 그려서, 오류가 나도 고른 기수가 그대로 남게 한다
+        key={"at" in state ? state.at : 0}
         id="cohort"
         name="cohort"
         defaultValue={previousCohort}
@@ -79,8 +81,8 @@ export function CheckInForm({
       )}
       {state.status === "duplicate_name" && (
         <p role="alert" className="text-red-700">
-          이미 있는 이름이에요. 구별할 수 있게 다른 이름을 넣어 주세요 (예:
-          김민수(디자인))
+          같은 기수에 이미 있는 이름이에요. 구별할 수 있게 다른 이름을 넣어
+          주세요 (예: 김민수(디자인))
         </p>
       )}
       {state.status === "invalid_name" && (
