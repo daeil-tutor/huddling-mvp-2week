@@ -1,31 +1,21 @@
 "use client";
 
-import { useActionState } from "react";
-import { checkInNewMember, type CheckInState } from "./actions";
+import type { CheckInState } from "./actions";
 
-const initialState: CheckInState = { status: "idle" };
-
+// S5: 처음 온 멤버의 이름 입력 화면. 결과 상태는 CheckPanel이 들고 있다.
 export function CheckInForm({
   token,
   title,
+  state,
+  formAction,
+  pending,
 }: {
   token: string;
   title: string;
+  state: CheckInState;
+  formAction: (formData: FormData) => void;
+  pending: boolean;
 }) {
-  const [state, formAction, pending] = useActionState(
-    checkInNewMember,
-    initialState,
-  );
-
-  // 체크 완료: 이것만 보여 준다(D11)
-  if (state.status === "checked") {
-    return (
-      <p className="rounded border border-green-600 bg-green-50 p-4 text-lg text-green-800">
-        출석 체크됐어요
-      </p>
-    );
-  }
-
   // 화면을 연 뒤에 체크 시간이 끝난 경우
   if (state.status === "closed") {
     return (
