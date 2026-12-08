@@ -140,8 +140,14 @@ function NotAllowed() {
   );
 }
 
-// 지금 접속한 사이트 주소 (예: http://localhost:3000, https://○○.vercel.app)
+// 출석 링크에 쓸 사이트 주소
+// 1) 설정값 NEXT_PUBLIC_SITE_URL(.env.local, Vercel 환경 변수)이 있으면 그 주소를 쓴다.
+//    → 내 컴퓨터(localhost)에서 모임 화면을 봐도 참석자에게 보낼 배포 주소로 나온다.
+// 2) 없으면 지금 접속한 사이트 주소를 쓴다. (예: https://○○.vercel.app)
 async function getOrigin() {
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
+  if (siteUrl) return siteUrl;
+
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const proto =
