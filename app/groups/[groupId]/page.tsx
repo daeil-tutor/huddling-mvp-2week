@@ -55,6 +55,12 @@ async function GroupDetail({ groupId }: { groupId: string }) {
   return (
     <>
       <h1 className="text-xl font-bold">{group.name}</h1>
+      <Link
+        href={`/groups/${group.id}/attendance`}
+        className="self-start rounded border border-gray-400 px-3 py-1"
+      >
+        출석 현황 보기
+      </Link>
       <section className="flex flex-col gap-2 rounded border border-gray-300 p-3">
         <h2 className="font-medium">출석 링크</h2>
         <p className="text-sm text-gray-600">
